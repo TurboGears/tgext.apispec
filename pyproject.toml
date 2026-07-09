@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools >= 69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tgext.apispec"
+version = "0.1.0"
+description = "OpenAPI specification generator for TurboGears2 controllers"
+readme = "README.rst"
+requires-python = ">=3.9"
+license = "MIT"
+authors = [
+    { name = "TurboGears Team", email = "turbogears@groups.google.com" },
+]
+keywords = ["turbogears2.extension", "TG2", "OpenAPI", "API", "specification"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: TurboGears",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    "TurboGears2 >= 2.5.1",
+    "apispec >= 3.0.0",
+    "marshmallow >= 3.0.0",
+    "PyYAML >= 6.0",
+]
+
+[project.optional-dependencies]
+testing = [
+    "pytest >= 8",
+    "SQLAlchemy",
+    "WebTest",
+]
+lint = [
+    "ruff >= 0.8",
+]
+
+[project.urls]
+Homepage = "https://github.com/TurboGears/tgext.apispec"
+Repository = "https://github.com/TurboGears/tgext.apispec"
+Issues = "https://github.com/TurboGears/tgext.apispec/issues"
+
+[tool.setuptools.packages.find]
+include = ["tgext.*"]
+namespaces = true
+
+[tool.ruff]
+line-length = 88
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
