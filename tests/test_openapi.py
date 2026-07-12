@@ -1,12 +1,22 @@
-from types import SimpleNamespace
-
-from apispec import APISpec
-from apispec.ext.marshmallow import MarshmallowPlugin
+import pytest
+import tg
 from tg import expose, validate
+from tg.configuration import milestones
 from tg.controllers import RestController, TGController
 from tg.validation import Convert, RequireValue
 
-from tgext.apispec.openapi import get_spec, register_controller
+from tgext.apispec.openapi import get_spec
+
+tg.config.update(
+    {
+        "default_renderer": "json",
+        "renderers": ["json"],
+        "rendering_engines_options": {
+            "json": {"content_type": "application/json"},
+        },
+        "rendering_engines_without_vars": {"json"},
+    },
+)
 
 
 class MoviesController(RestController):
@@ -47,45 +57,77 @@ class MoviesController(RestController):
         return {}
 
 
-class RootController(TGController):
+class CatalogController(TGController):
     movies = MoviesController()
+
+
+class RootController(TGController):
+    catalog = CatalogController()
+
+    @expose("json")
+    def index(self):
+        """Return the generated API specification."""
+        return get_spec(self).to_dict()
+
+    @expose("genshi:home.html")
+    def home(self):
+        return {}
 
 
 class InstanceRootController(TGController):
     def __init__(self):
-        self.movies = MoviesController()
+        self.catalog = CatalogController()
 
 
-def make_spec():
-    return APISpec(
-        title="Test API",
-        version="1.0.0",
-        openapi_version="3.0.0",
-        plugins=[MarshmallowPlugin()],
+class CyclicRootController(TGController):
+    @expose("json")
+    def index(self):
+        return {}
+
+
+class CyclicChildController(TGController):
+    @expose("json")
+    def index(self):
+        return {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def started_tg():
+    milestones.renderers_ready.reach()
+    yield
+    milestones.renderers_ready._reset()
+
+
+def test_root_controller_builds_a_complete_spec_on_each_call():
+    root = RootController()
+    initial_state = root.__dict__.copy()
+
+    document = root.index()
+    spec = get_spec(root)
+    next_spec = get_spec(root)
+
+    assert "_apispec" not in root.__dict__
+    assert root.__dict__ == initial_state
+    assert spec is not next_spec
+    assert document == spec.to_dict() == next_spec.to_dict()
+    assert set(document["paths"]) == {
+        "/",
+        "/catalog/movies",
+        "/catalog/movies/{movie_id}",
+    }
+    assert document["paths"]["/"]["get"]["description"] == (
+        "Return the generated API specification."
     )
 
 
-def test_get_spec_reuses_application_spec():
-    app = SimpleNamespace(config={"api.title": "Configured API"})
+def test_nested_rest_actions_preserve_parameters_bodies_and_docstrings():
+    paths = get_spec(RootController()).to_dict()["paths"]
 
-    spec = get_spec(app)
-
-    assert spec is get_spec(app)
-    assert spec.to_dict()["info"] == {"title": "Configured API", "version": "1.0.0"}
-    assert "Error" in spec.to_dict()["components"]["schemas"]
-
-
-def test_register_controller_uses_rest_paths_and_parameter_locations():
-    spec = make_spec()
-
-    register_controller(spec, MoviesController(), controller_name="movies")
-
-    paths = spec.to_dict()["paths"]
-    assert set(paths) == {"/movies", "/movies/{movie_id}"}
-
-    list_operation = paths["/movies"]["get"]
+    list_operation = paths["/catalog/movies"]["get"]
     assert list_operation["tags"] == ["movies"]
-    assert list_operation["responses"] == {"200": {"description": "Movies returned"}}
+    assert list_operation["responses"] == {
+        "200": {"description": "Movies returned"},
+    }
     assert list_operation["parameters"] == [
         {
             "name": "genre",
@@ -95,7 +137,7 @@ def test_register_controller_uses_rest_paths_and_parameter_locations():
         },
     ]
 
-    detail_operation = paths["/movies/{movie_id}"]["get"]
+    detail_operation = paths["/catalog/movies/{movie_id}"]["get"]
     assert detail_operation["parameters"] == [
         {
             "name": "movie_id",
@@ -105,7 +147,7 @@ def test_register_controller_uses_rest_paths_and_parameter_locations():
         },
     ]
 
-    create_operation = paths["/movies"]["post"]
+    create_operation = paths["/catalog/movies"]["post"]
     assert create_operation["parameters"] == []
     assert create_operation["tags"] == ["movies"]
     assert create_operation["responses"] == {
@@ -128,17 +170,18 @@ def test_register_controller_uses_rest_paths_and_parameter_locations():
     }
 
 
-def test_register_controller_recurses_into_class_subcontrollers():
-    spec = make_spec()
+def test_instance_subcontrollers_are_discovered():
+    paths = get_spec(InstanceRootController()).to_dict()["paths"]
 
-    register_controller(spec, RootController(), controller_name="api")
-
-    assert "/api/movies" in spec.to_dict()["paths"]
+    assert "/catalog/movies" in paths
 
 
-def test_register_controller_recurses_into_instance_subcontrollers():
-    spec = make_spec()
+def test_get_spec_stops_at_an_ancestor_controller_reference():
+    root = CyclicRootController()
+    child = CyclicChildController()
+    root.child = child
+    child.root = root
 
-    register_controller(spec, InstanceRootController(), controller_name="api")
+    paths = get_spec(root).to_dict()["paths"]
 
-    assert "/api/movies" in spec.to_dict()["paths"]
+    assert set(paths) == {"/", "/child"}

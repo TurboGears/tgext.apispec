@@ -20,18 +20,18 @@ Basic usage in your TurboGears application:
 
 .. code-block:: python
 
-    from tgext.apispec.openapi import get_spec, register_controller
+    from tg import expose
+    from tg.controllers import TGController
+    from tgext.apispec.openapi import get_spec
 
-    # Get or create APISpec for your app
-    spec = get_spec(app, title="My API", version="1.0.0")
+    class RootController(TGController):
+        @expose("json")
+        def openapi(self):
+            # Each call builds the complete specification.
+            return get_spec(self).to_dict()
 
-    # Register your controllers
-    from myapp.controllers import MyController
-
-    register_controller(spec, MyController())
-
-    # Get the OpenAPI spec as a dict
-    openapi_dict = spec.to_dict()
+    # The root controller is mounted at /. Child controllers are discovered
+    # recursively.
 
 Controller Example
 ------------------

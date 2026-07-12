@@ -22,74 +22,76 @@ REST_METHODS = {
 }
 
 
-def get_spec(app: Any, title: str | None = None, version: str | None = None) -> APISpec:
-    """Get or create an APISpec instance for a TurboGears application."""
-    if not hasattr(app, "_apispec"):
-        app_config = getattr(app, "config", {})
-        app._apispec = APISpec(
-            title=title or app_config.get("api.title", "API"),
-            version=version or "1.0.0",
-            openapi_version="3.0.0",
-            plugins=[MarshmallowPlugin()],
-        )
-        app._apispec.components.schema(
-            "Error",
-            {
-                "type": "object",
-                "properties": {
-                    "error": {"type": "string"},
-                    "errors": {"type": "object"},
-                },
+__all__ = ["get_spec"]
+
+
+def get_spec(root_controller: Any) -> APISpec:
+    """Build the complete OpenAPI specification for a controller tree."""
+    spec = APISpec(
+        title="API",
+        version="1.0.0",
+        openapi_version="3.0.0",
+        plugins=[MarshmallowPlugin()],
+    )
+    spec.components.schema(
+        "Error",
+        {
+            "type": "object",
+            "properties": {
+                "error": {"type": "string"},
+                "errors": {"type": "object"},
             },
-        )
-    return app._apispec
+        },
+    )
+    _register_controller(spec, root_controller, "/")
+    return spec
 
 
-def register_controller(
+def _register_controller(
     spec: APISpec,
     controller_instance: Any,
-    path_prefix: str = "",
-    controller_name: str | None = None,
+    base_path: str,
+    ancestor_ids: set[int] | None = None,
 ) -> None:
-    """Register a TurboGears controller and its JSON actions with an APISpec."""
-    from tg.controllers import RestController
+    """Add a controller and its descendants to ``spec`` at ``base_path``."""
+    controller_id = id(controller_instance)
+    ancestor_ids = set() if ancestor_ids is None else ancestor_ids
+    if controller_id in ancestor_ids:
+        return
 
-    controller_class = controller_instance.__class__
-    controller_name = controller_name or controller_class.__name__
-    base_path = _join_paths(path_prefix, controller_name)
-    is_rest_controller = issubclass(controller_class, RestController)
+    ancestor_ids.add(controller_id)
+    try:
+        from tg.controllers import RestController
 
-    for attr_name, action in _iter_controller_actions(controller_instance):
-        if not _is_json_exposed(action):
-            continue
+        is_rest_controller = isinstance(controller_instance, RestController)
+        for attr_name, action in _iter_controller_actions(controller_instance):
+            if not _is_json_exposed(action):
+                continue
 
-        http_method = (
-            REST_METHODS.get(attr_name, "get") if is_rest_controller else "get"
-        )
-        path = _action_path(base_path, attr_name, action, is_rest_controller)
-        path_parameter_names = _path_parameter_names(path)
-        operation, request_body = _operation_from_action(
-            action,
-            controller_name,
-            attr_name,
-            http_method,
-            path_parameter_names,
-        )
-        if request_body:
-            operation["requestBody"] = request_body
-        if _requires_auth(action):
-            operation["security"] = [{"api_token": []}]
+            http_method = (
+                REST_METHODS.get(attr_name, "get") if is_rest_controller else "get"
+            )
+            path = _action_path(base_path, attr_name, action, is_rest_controller)
+            operation, request_body = _operation_from_action(
+                action,
+                path,
+                attr_name,
+                http_method,
+                _path_parameter_names(path),
+            )
+            if request_body:
+                operation["requestBody"] = request_body
+            spec.path(path=path, operations={http_method: operation})
 
-        spec.path(path=path, operations={http_method: operation})
-
-    for attr_name, subcontroller in _iter_subcontrollers(controller_instance):
-        register_controller(spec, subcontroller, base_path, attr_name)
-
-
-def register_controllers_from_app(spec: APISpec, app: Any) -> None:
-    """Register all controllers from a TurboGears application root."""
-    if hasattr(app, "root"):
-        register_controller(spec, app.root)
+        for attr_name, subcontroller in _iter_subcontrollers(controller_instance):
+            _register_controller(
+                spec,
+                subcontroller,
+                _join_paths(base_path, attr_name),
+                ancestor_ids,
+            )
+    finally:
+        ancestor_ids.remove(controller_id)
 
 
 def _iter_controller_actions(controller_instance: Any) -> Iterable[tuple[str, Any]]:
@@ -125,20 +127,16 @@ def _iter_subcontrollers(controller_instance: Any) -> Iterable[tuple[str, Any]]:
 
 def _is_json_exposed(action: Any) -> bool:
     decoration = getattr(action, "decoration", None)
-    expositions = getattr(decoration, "_expositions", [])
-    if expositions:
-        return any(_exposition_is_json(exposition) for exposition in expositions)
-
-    if not hasattr(action, "_exposed"):
+    if decoration is None:
         return False
-    content_type = getattr(action, "content_type", None)
-    return content_type is None or "json" in content_type
 
-
-def _exposition_is_json(exposition: Any) -> bool:
-    template = getattr(exposition, "template", None)
-    content_type = getattr(exposition, "content_type", None)
-    return template == "json" or bool(content_type and "json" in content_type)
+    return any(
+        engine == "json" or "json" in content_type
+        for content_type, (engine, *_rest) in decoration.engines.items()
+    ) or any(
+        engine == "json" or "json" in content_type
+        for content_type, engine, *_rest in decoration.custom_engines.values()
+    )
 
 
 def _action_path(
@@ -148,7 +146,7 @@ def _action_path(
     is_rest_controller: bool,
 ) -> str:
     if not is_rest_controller:
-        return _join_paths(base_path, attr_name)
+        return base_path if attr_name == "index" else _join_paths(base_path, attr_name)
 
     if attr_name in {"get_all", "post"}:
         return base_path
@@ -160,7 +158,7 @@ def _action_path(
 
 def _operation_from_action(
     action: Any,
-    controller_name: str,
+    path: str,
     attr_name: str,
     http_method: str,
     path_parameter_names: set[str],
@@ -173,7 +171,7 @@ def _operation_from_action(
     )
 
     operation = {
-        "operationId": f"{controller_name}_{attr_name}",
+        "operationId": f"{path.strip('/').replace('/', '_') or 'root'}_{attr_name}",
         "description": metadata.get("description", ""),
         "parameters": parameters,
         "responses": metadata.get(
@@ -248,19 +246,13 @@ def _parameters_and_request_body(
 
 
 def _validators_from_action(action: Any) -> dict[str, Any]:
-    validators = {}
-
     decoration = getattr(action, "decoration", None)
-    for validation in getattr(decoration, "validations", []):
-        validators.update(getattr(validation, "validators", {}) or {})
+    if decoration is None:
+        return {}
 
-    validator = getattr(action, "_validator", None)
-    if isinstance(validator, dict):
-        validators.update(validator)
-
-    validation = getattr(action, "_validation", None)
-    validators.update(getattr(validation, "validators", {}) or {})
-
+    validators = {}
+    for validation in decoration.validations:
+        validators.update(validation.validators or {})
     return validators
 
 
@@ -350,13 +342,6 @@ def _stringify_response_codes(metadata: dict[str, Any]) -> dict[str, Any]:
             str(status): value for status, value in responses.items()
         }
     return metadata
-
-
-def _requires_auth(action: Any) -> bool:
-    if hasattr(action, "_require"):
-        return True
-    decoration = getattr(action, "decoration", None)
-    return bool(getattr(decoration, "requirements", []))
 
 
 def _first_required_parameter_name(action: Any) -> str | None:
