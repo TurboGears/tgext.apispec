@@ -7,7 +7,7 @@ name = "tgext.apispec"
 version = "0.1.0"
 description = "OpenAPI specification generator for TurboGears2 controllers"
 readme = "README.rst"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "MIT"
 authors = [
     { name = "TurboGears Team", email = "turbogears@groups.google.com" },
@@ -18,10 +18,11 @@ classifiers = [
     "Framework :: TurboGears",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
@@ -52,7 +53,7 @@ namespaces = true
 
 [tool.ruff]
 line-length = 88
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
