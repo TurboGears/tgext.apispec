@@ -20,6 +20,7 @@ Basic usage in your TurboGears application:
 
 .. code-block:: python
 
+    import tg
     from tg import expose
     from tg.controllers import TGController
     from tgext.apispec.openapi import get_spec
@@ -28,10 +29,10 @@ Basic usage in your TurboGears application:
         @expose("json")
         def openapi(self):
             # Each call builds the complete specification.
-            return get_spec(self).to_dict()
+            return get_spec(self, prefix=tg.url('/api')).to_dict()
 
-    # The root controller is mounted at /. Child controllers are discovered
-    # recursively.
+    # ``prefix`` is caller-controlled; this example generates paths under
+    # ``/api``. Child controllers are discovered recursively.
 
 Controller Example
 ------------------

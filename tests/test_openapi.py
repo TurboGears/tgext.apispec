@@ -120,6 +120,18 @@ def test_root_controller_builds_a_complete_spec_on_each_call():
     )
 
 
+@pytest.mark.parametrize("prefix", ["/api", "/api/", "//api//"])
+def test_get_spec_prefixes_paths_without_duplicate_slashes(prefix):
+    paths = get_spec(RootController(), prefix=prefix).to_dict()["paths"]
+
+    assert set(paths) == {
+        "/api",
+        "/api/catalog/movies",
+        "/api/catalog/movies/{movie_id}",
+    }
+    assert all("//" not in path for path in paths)
+
+
 def test_nested_rest_actions_preserve_parameters_bodies_and_docstrings():
     paths = get_spec(RootController()).to_dict()["paths"]
 

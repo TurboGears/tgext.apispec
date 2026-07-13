@@ -25,8 +25,11 @@ REST_METHODS = {
 __all__ = ["get_spec"]
 
 
-def get_spec(root_controller: Any) -> APISpec:
-    """Build the complete OpenAPI specification for a controller tree."""
+def get_spec(root_controller: Any, prefix: str = "/") -> APISpec:
+    """Build the complete OpenAPI specification for a controller tree.
+
+    :param str prefix: Path under which the controller tree is mounted.
+    """
     spec = APISpec(
         title="API",
         version="1.0.0",
@@ -43,7 +46,9 @@ def get_spec(root_controller: Any) -> APISpec:
             },
         },
     )
-    _register_controller(spec, root_controller, "/")
+    _register_controller(
+        spec, root_controller, _join_paths(prefix, "/").rstrip("/") or "/"
+    )
     return spec
 
 
