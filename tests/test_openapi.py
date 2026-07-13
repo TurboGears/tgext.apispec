@@ -130,6 +130,10 @@ def test_get_spec_prefixes_paths_without_duplicate_slashes(prefix):
         "/api/catalog/movies/{movie_id}",
     }
     assert all("//" not in path for path in paths)
+    assert (
+        paths["/api/catalog/movies/{movie_id}"]["get"]["operationId"]
+        == "api_catalog_movies_get_one"
+    )
 
 
 def test_nested_rest_actions_preserve_parameters_bodies_and_docstrings():
@@ -150,6 +154,7 @@ def test_nested_rest_actions_preserve_parameters_bodies_and_docstrings():
     ]
 
     detail_operation = paths["/catalog/movies/{movie_id}"]["get"]
+    assert detail_operation["operationId"] == "catalog_movies_get_one"
     assert detail_operation["parameters"] == [
         {
             "name": "movie_id",

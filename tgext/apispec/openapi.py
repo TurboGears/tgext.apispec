@@ -176,7 +176,15 @@ def _operation_from_action(
     )
 
     operation = {
-        "operationId": f"{path.strip('/').replace('/', '_') or 'root'}_{attr_name}",
+        "operationId": (
+            "_".join(
+                segment
+                for segment in path.strip("/").split("/")
+                if not (segment.startswith("{") and segment.endswith("}"))
+            )
+            or "root"
+        )
+        + f"_{attr_name}",
         "description": metadata.get("description", ""),
         "parameters": parameters,
         "responses": metadata.get(

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tgext.apispec"
-version = "0.1.1"
+version = "0.1.2"
 description = "OpenAPI specification generator for TurboGears2 controllers"
 readme = "README.rst"
 requires-python = ">=3.10"
